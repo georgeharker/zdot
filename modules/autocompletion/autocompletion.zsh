@@ -19,6 +19,10 @@ _autocomplete_plugins_configure() {
     ZSH_AUTOSUGGEST_STRATEGY=("$_autosuggest_match_strategy" abbreviations completion)  # shuck: ignore=C001
     unset _autosuggest_match_strategy
 
+    if zdot_is_debian; then
+        path+=("${XDG_BIN_HOME:-${HOME}/.local/bin}")  # shuck: ignore=C001
+    fi
+
     # Zsh-abbr
     ABBR_AUTOLOAD=1  # shuck: ignore=C001
     ABBR_SET_EXPANSION_CURSOR=1  # shuck: ignore=C001
