@@ -100,8 +100,8 @@
 #   _my_ai_configure() {
 #       zstyle ':zsh-ai:*'       endpoint    'http://localhost:11435/v1'
 #       zstyle ':zsh-ai:*'       api_key_env 'LLAMA_API_KEY'
-#       zstyle ':zsh-ai:scratch' model       'Qwen3.6-35B-A3B-Q4'
-#       zstyle ':zsh-ai:fim'     model       'Qwen3.6-35B-A3B-Q4'
+#       zstyle ':zsh-ai:scratch' model       'Qwen4-35B-A3B-Q5'
+#       zstyle ':zsh-ai:fim'     model       'Qwen4-35B-A3B-Q5'
 #       # This pattern has no models.toml, so no TOML provider is present to
 #       # carry headers — this zstyle is then the only mechanism. Only needed
 #       # when hitting OpenCode Zen (its qwen pool 503s without it):

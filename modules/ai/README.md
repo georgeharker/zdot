@@ -74,9 +74,9 @@ sources the plugin:
 _my_ai_configure() {
     zstyle ':zsh-ai:*'       endpoint    'http://localhost:11435/v1'
     zstyle ':zsh-ai:*'       api_key_env 'LLAMA_API_KEY'
-    zstyle ':zsh-ai:scratch' model       'Qwen3.6-35B-A3B-Q4'
+    zstyle ':zsh-ai:scratch' model       'Qwen4-35B-A3B-Q5'
     zstyle ':zsh-ai:scratch' max_tokens  4096   # room for reasoning models
-    zstyle ':zsh-ai:fim'     model       'Qwen3.6-35B-A3B-Q4'
+    zstyle ':zsh-ai:fim'     model       'Qwen4-35B-A3B-Q5'
     # Qwen-Coder FIM tokens
     zstyle ':zsh-ai:fim'     template_prefix '<|fim_prefix|>'
     zstyle ':zsh-ai:fim'     template_suffix '<|fim_suffix|>'
