@@ -40,6 +40,17 @@
 # select, and passing --extra to its uv sync errors (extras must exist on the
 # dist). ai-sync's no-arg path is therefore just `uv sync --no-dev`.
 #
+# Own virtualenv instead: each user points the plugin at their own venv with
+# `zstyle ':zsh-ai:*' venv <dir>` in .zshrc, before `zdot_load_module ai` (or
+# in an ai-configure hook; exporting ZSH_AI_VENV also works). This module never
+# sets it. The plugin's bin/ shims then run that venv's python (zsh-ai >=
+# 0.1.4), and the self-heal below targets THAT venv instead of building the
+# plugin's own .venv:
+# `uv pip install --python <it> -r <plugin>/pyproject.toml`, which installs or
+# upgrades only what falls below the plugin's declared floors (so a plugin
+# update that needs a newer polyllmkit heals the shared env too). `ai-sync`
+# does the same on demand.
+#
 # Module knobs (`:zdot:ai` namespace):
 #   add-cli-to-path  boolean; prepend <plugin>/bin to $PATH for the `zsh-ai`
 #                      CLI (default off)
@@ -47,12 +58,14 @@
 #                      upstream value isn't already set
 #
 # Commands:
-#   ai-sync [uv-sync-args...]  (re)sync the plugin's Python venv. _ai_load only
-#                      bootstraps the venv on first run (when .venv is missing);
-#                      this re-syncs an existing one too. With no args it is
-#                      just `uv sync --no-dev`; with args it forwards them
-#                      verbatim. (Plain `uv sync` would also strip the dev
-#                      dependency-group, hence --no-dev.)
+#   ai-sync [uv-args...]  (re)sync the plugin's Python deps. _ai_load only
+#                      does this when missing/stale; this re-syncs on demand.
+#                      Plugin .venv: with no args it is just `uv sync --no-dev`;
+#                      with args it forwards them verbatim. (Plain `uv sync`
+#                      would also strip the dev dependency-group, hence
+#                      --no-dev.) External venv (`:zsh-ai:* venv` set):
+#                      `uv pip install --python <it> -r pyproject.toml`, args
+#                      appended (e.g. -U to upgrade past the floors).
 #
 # Plugin knobs this module seeds as backstop defaults:
 #   :zsh-ai:*        endpoint           http://localhost:11434/v1
@@ -132,7 +145,22 @@ _ai_configure() {
     fi
 }
 
-# Runs after _ai_configure: ensure the plugin's Python venv exists, optionally
+# The external virtualenv for the plugin's Python side, if one is configured:
+# the per-user `zstyle ':zsh-ai:*' venv` (in .zshrc), else $ZSH_AI_VENV.
+# REPLY = the venv directory, "" if none.
+_ai_external_venv() {
+    local _venv=""
+    zstyle -s ':zsh-ai:bridge' venv _venv || _venv="${ZSH_AI_VENV:-}"
+    REPLY="${_venv/#\~/$HOME}"
+}
+
+# Where the external venv's self-heal stamp lives: the zdot cache, never inside
+# the user's venv. REPLY = the stamp path.
+_ai_external_stamp() {
+    REPLY="${XDG_CACHE_HOME:-$HOME/.cache}/zdot/ai/external-sync-stamp"
+}
+
+# Runs after _ai_configure: ensure the plugin's Python deps are installed, optionally
 # put the CLI on PATH, then source the plugin. zstyles are fully resolved by
 # now, so widget registration sees them.
 _ai_load() {
@@ -141,27 +169,41 @@ _ai_load() {
     _ai_path="$REPLY"
 
     # The plugin ships a Python bridge (pyproject.toml; bin/zsh-ai-llm execs
-    # .venv/bin/python). Build/refresh that venv with uv when it's missing OR
-    # stale. VIRTUAL_ENV is unset for the sync so uv builds the plugin's own
-    # .venv rather than whatever venv is active (the uv module activates ~/.venv).
+    # .venv/bin/python, or the venv named by `:zsh-ai:* venv`). Keep whichever
+    # environment that is in step with the plugin's dependencies,
+    # via ai-sync, when it's missing OR stale. VIRTUAL_ENV is unset for the
+    # sync so uv targets the intended env rather than whatever venv is active
+    # (the uv module activates ~/.venv).
     #
-    # Self-heal: ai-sync stamps .venv/.ai-sync-stamp on success; we re-sync when
-    # the plugin's pyproject.toml — or the vendored llmkit submodule's
-    # pyproject.toml — is newer than that stamp. That picks up dependency changes
-    # on update (e.g. the llmkit extraction adding a dep) without a manual
-    # ai-sync. A pre-stamp venv (older install, no stamp file) self-heals too:
-    # zsh's `-nt` is false when the stamp is missing, so we test for it
-    # explicitly rather than relying on the comparison.
+    # Self-heal: ai-sync stamps on success; we re-sync when the plugin's
+    # pyproject.toml — or the vendored llmkit submodule's pyproject.toml — is
+    # newer than that stamp. That picks up dependency changes on update (e.g.
+    # a raised polyllmkit floor) without a manual ai-sync. A missing stamp
+    # (first run, or an older install) self-heals too: zsh's `-nt` is false
+    # when the stamp is missing, so we test for it explicitly.
+    #   plugin .venv  stamp: <plugin>/.venv/.ai-sync-stamp
+    #   external venv stamp: in the zdot cache (never inside the user's venv),
+    #                 holding the venv it was made for, so pointing the zstyle
+    #                 somewhere else re-heals.
     if [[ -f "${_ai_path}/pyproject.toml" ]]; then
-        local _ai_stamp="${_ai_path}/.venv/.ai-sync-stamp"
-        if [[ ! -d "${_ai_path}/.venv" \
-              || ! -f "$_ai_stamp" \
-              || "${_ai_path}/pyproject.toml" -nt "$_ai_stamp" \
+        local _ai_venv _ai_stamp _ai_stale=0
+        _ai_external_venv; _ai_venv="$REPLY"
+        if [[ -n "$_ai_venv" ]]; then
+            _ai_external_stamp; _ai_stamp="$REPLY"
+            [[ ! -f "$_ai_stamp" || "$(<"$_ai_stamp")" != "$_ai_venv" ]] && _ai_stale=1
+        else
+            _ai_stamp="${_ai_path}/.venv/.ai-sync-stamp"
+            [[ ! -d "${_ai_path}/.venv" || ! -f "$_ai_stamp" ]] && _ai_stale=1
+        fi
+        if [[ "${_ai_path}/pyproject.toml" -nt "$_ai_stamp" \
               || "${_ai_path}/external/llmkit/pyproject.toml" -nt "$_ai_stamp" ]]; then
-            # ai-sync's default (no args) is plain `uv sync --no-dev`: the
-            # bridge's base dep carries all SDK adapters, so there is no
-            # extra set to persist across self-heal syncs.
-            ai-sync || zdot_warn "ai: the zsh-ai LLM bridge may not work without its venv"
+            _ai_stale=1
+        fi
+        if (( _ai_stale )); then
+            # ai-sync's default (no args) is plain `uv sync --no-dev` for the
+            # plugin venv: the bridge's base dep carries all SDK adapters, so
+            # there is no extra set to persist across self-heal syncs.
+            ai-sync || zdot_warn "ai: the zsh-ai LLM bridge may not work until its Python deps sync"
         fi
     fi
 
@@ -189,6 +231,29 @@ ai-sync() {
     _ai_path="$REPLY"
     if [[ ! -f "${_ai_path}/pyproject.toml" ]]; then
         zdot_warn "ai: no pyproject.toml under ${_ai_path}; is the plugin cloned?"
+        return 1
+    fi
+
+    # External venv (`:zsh-ai:* venv`): install the plugin's declared deps
+    # into it. `-r pyproject.toml` takes [project.dependencies] only (the
+    # plugin's own zsh_ai package reaches the shims via PYTHONPATH), and uv
+    # changes nothing that already satisfies the floors. Extra args (e.g.
+    # -U) are appended.
+    local _ai_venv
+    _ai_external_venv; _ai_venv="$REPLY"
+    if [[ -n "$_ai_venv" ]]; then
+        if [[ ! -x "${_ai_venv}/bin/python" ]]; then
+            zdot_warn "ai: ':zsh-ai:* venv' = ${_ai_venv} is not a virtualenv (no bin/python)"
+            return 1
+        fi
+        zdot_info "ai: syncing zsh-ai deps into ${_ai_venv} (uv pip install -r pyproject.toml${*:+ $*})…"
+        if ( unset VIRTUAL_ENV
+             uv pip install --python "$_ai_venv" -r "${_ai_path}/pyproject.toml" "$@" ); then
+            _ai_external_stamp
+            command mkdir -p "${REPLY:h}" && print -r -- "$_ai_venv" >| "$REPLY"
+            return 0
+        fi
+        zdot_warn "ai: uv pip install into ${_ai_venv} failed"
         return 1
     fi
     local -a args=("$@")

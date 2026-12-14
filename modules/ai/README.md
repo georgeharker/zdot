@@ -31,6 +31,28 @@ this module only points the plugin at one you've already started.
 3. Forwards the `api-key-env` shortcut to the plugin's `api_key_env` style.
 4. Sources `zsh-ai.plugin.zsh`, which registers the widgets.
 
+## Python environment
+
+The plugin's Python side (LLM bridge, markdown viewer/renderer) runs on the
+plugin's own `.venv` by default; `_ai_load` builds and syncs it with `uv`
+(`ai-sync` re-syncs on demand).
+
+To use a virtualenv you manage yourself instead, point the plugin at it in
+your `.zshrc`, before `zdot_load_module ai`. It is per user; this module never
+sets it (needs zsh-ai >= 0.1.4):
+
+```zsh
+zstyle ':zsh-ai:*' venv ~/.venv
+```
+
+With it set, the plugin's `.venv` isn't built. Instead the self-heal keeps
+*that* venv in step with the plugin's dependencies: when the plugin's
+`pyproject.toml` changes (or on first use), `_ai_load` runs
+`uv pip install --python <it> -r <plugin>/pyproject.toml`, which installs or
+upgrades only what's below the plugin's declared floors. `ai-sync` does the
+same on demand (`ai-sync -U` to upgrade past them). The stamp lives in the
+zdot cache, not in your venv. Exporting `ZSH_AI_VENV` works too.
+
 ## Configuration
 
 Every value is a zstyle, and every default this module sets is a backstop, so
