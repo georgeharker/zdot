@@ -606,7 +606,7 @@ present. Registers completions for `uv` and `uvx`. Optional dependency on
 
 ### `rex`
 
-macOS only. Puts the Rex terminal's `rex` CLI on `PATH` and
+On macOS, puts the Rex terminal's `rex` CLI on `PATH` and
 registers its zsh completions (`rex completion zsh`). The CLI ships inside the
 Rex Server bundle under `~/Library/Application Support/com.superlogical.rex/`,
 not in `/Applications`. Rex only adds it to `PATH` in shells it spawns itself,
@@ -615,6 +615,13 @@ so without this module `rex` is missing in other terminals, tmux and scripts.
 It does nothing unless a Rex app bundle is installed. If `rex` already
 resolves (for example in a Rex-spawned shell), `PATH` is left unchanged.
 
+On any OS, it also wires up Amber, the Rex plugin manager: it finds the `amber`
+binary (the zstyle, else `amber` on `PATH` such as Homebrew's `amber-rex`, else
+`~/.local/share/rex/amber/bin/amber` from `install.sh`), adds its directory to
+`PATH` if needed, runs `amber init zsh` to put the plugin bin directory on
+`PATH`, and registers `amber completion zsh`. Nothing happens if `rex` isn't
+on `PATH` (Amber manages the local Rex server's plugins) or no binary is found.
+
 | | |
 |---|---|
 | **Provides** | `rex-configured` |
@@ -622,6 +629,7 @@ resolves (for example in a Rex-spawned shell), `PATH` is left unchanged.
 | **Context** | interactive + noninteractive |
 | **zstyle** | `':zdot:rex' app <path...>`: bundles that count as installed (default `/Applications/Rex.app` `"/Applications/Rex Beta.app"`) |
 | | `':zdot:rex' bin-dir <path>`: directory holding `rex` (default `$REX_BIN_DIR`, else `RexServer/Versions/Current/Rex Server.app/Contents/MacOS`) |
+| | `':zdot:rex' amber <path>`: the `amber` binary (default `amber` on `PATH`, else `~/.local/share/rex/amber/bin/amber`) |
 | **Tools** | `rex` |
 
 ---
